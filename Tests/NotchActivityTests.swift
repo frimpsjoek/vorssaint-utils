@@ -124,6 +124,14 @@ enum NotchActivityTests {
         } else {
             suite.expect(false, "a gap ending short of the island and its margin is placed again")
         }
+        // A full bar draws every item left of the position it was placed
+        // at: asked to end at 1049, the gap ended at 846, short of the
+        // island at 882...1038, with four items still under it.
+        let crowded = [item(667, 179), item(860, 33), item(907, 33), item(954, 57), item(1025, 28), item(1067, 38)]
+        suite.expect(NotchMenuBarGap.audit(island: 882...1038, gapLength: 179, frames: crowded, screen: plain,
+                                           placedPosition: 871)
+                     == .replace(NotchMenuBarGap(position: 663, length: 179)),
+                     "a gap drawn left of where it was placed is asked for further right by as much")
         let notched = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let notchItems = [CGRect(x: 849, y: 958, width: 81, height: 24), CGRect(x: 600, y: 958, width: 40, height: 24)]
         suite.expect(NotchMenuBarGap.audit(island: 606...906, gapLength: 81, frames: notchItems, screen: notched,

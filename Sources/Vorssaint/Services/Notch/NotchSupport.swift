@@ -3338,8 +3338,13 @@ struct NotchMenuBarGap: Equatable {
     /// island's display; items to its right that reach over the island, or
     /// a gap that ends short of it, need a new place. Items to its left are
     /// cleared by its length alone.
+    ///
+    /// macOS orders items by the positions they were placed at, not by
+    /// where they are drawn: on a full bar every item is drawn left of its
+    /// own position, so a gap placed at `placedPosition` lands left of
+    /// where it was asked for. The new place asks that much further right.
     static func audit(island: ClosedRange<CGFloat>, gapLength: CGFloat, frames: [CGRect], screen: CGRect,
-                      notchWidth: CGFloat? = nil) -> Audit {
+                      notchWidth: CGFloat? = nil, placedPosition: CGFloat? = nil) -> Audit {
         let onScreen = frames.filter { $0.midX >= screen.minX && $0.midX <= screen.maxX && !$0.isEmpty }
         guard let gap = onScreen.filter({ abs($0.width - gapLength) <= 2 })
                 .min(by: { abs($0.width - gapLength) < abs($1.width - gapLength) }) else { return .unknown }
@@ -3352,7 +3357,8 @@ struct NotchMenuBarGap: Equatable {
         let anchor = min(screen.maxX, max(island.upperBound + margin, pushing.map(\.maxX).max() ?? 0))
         let left = leftEnd(island: island, screen: screen, notchWidth: notchWidth)
         guard anchor > left else { return .unknown }
-        return .replace(NotchMenuBarGap(position: max(0, (screen.maxX - anchor - 1).rounded(.down)),
+        let drift = placedPosition.map { max(0, screen.maxX - $0 - gap.maxX) } ?? 0
+        return .replace(NotchMenuBarGap(position: max(0, (screen.maxX - anchor - 1 - drift).rounded(.down)),
                                         length: (anchor + margin - left).rounded(.up)))
     }
 
@@ -3399,6 +3405,10 @@ struct NotchMenuBarGapPlanner {
     static let shrinkDelay: TimeInterval = 1
     static let replaceInterval: TimeInterval = 2
     static let auditDelay: TimeInterval = 0.3
+    /// A reading that finds no status items yet is asked again this often,
+    /// up to this many times in a row.
+    static let auditRetryDelay: TimeInterval = 1
+    static let auditRetries = 20
     static let maxPlacesPerMinute = 4
     static let maxLengthsPerMinute = 20
 
@@ -3481,11 +3491,21 @@ struct NotchMenuBarGapPlanner {
         return actions
     }
 
+    /// Whether a reading has the gap in it. The items' owners are found
+    /// apart from the readings, so the first readings after the gap
+    /// appears can miss it.
+    func sees(_ frames: [CGRect]) -> Bool {
+        guard let target, let length else { return false }
+        return NotchMenuBarGap.audit(island: target.island, gapLength: length, frames: frames,
+                                     screen: target.screen, notchWidth: target.notchWidth) != .unknown
+    }
+
     /// A reading of every status item, the gap among them.
     mutating func audited(frames: [CGRect], now: TimeInterval) -> [Action] {
         guard let target, let length, placed != nil, gaveUpOn == nil else { return [] }
         switch NotchMenuBarGap.audit(island: target.island, gapLength: length, frames: frames,
-                                     screen: target.screen, notchWidth: target.notchWidth) {
+                                     screen: target.screen, notchWidth: target.notchWidth,
+                                     placedPosition: placed?.position) {
         case .unknown:
             return []
         case .fits(let gap):

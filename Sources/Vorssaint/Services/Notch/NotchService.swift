@@ -295,6 +295,8 @@ final class NotchService: ObservableObject {
     private var menuBarGapWake: (work: DispatchWorkItem, at: TimeInterval)?
     private var menuBarGapAudit: DispatchWorkItem?
     private var menuBarGapAuditing = false
+    /// Readings that found no status items yet, since the last that did.
+    private var menuBarGapAuditMisses = 0
     private static let menuBarGapLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                               category: "notch-menu-bar-gap")
     private var appFullscreenTimer: Timer?
@@ -3516,7 +3518,9 @@ final class NotchService: ObservableObject {
     private func applyMenuBarGap(_ actions: [NotchMenuBarGapPlanner.Action]) {
         for action in actions {
             switch action {
-            case .place(let gap): menuBarGap.place(gap)
+            case .place(let gap):
+                menuBarGapAuditMisses = 0
+                menuBarGap.place(gap)
             case .setLength(let length): menuBarGap.setLength(length)
             case .remove:
                 menuBarGap.hide()
@@ -3570,7 +3574,19 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.menuBarGapAuditing = false
-                guard let frames else { return }
+                guard let frames, self.menuBarGapPlanner.sees(frames) else {
+                    // The first search for the items' owners takes a few
+                    // seconds, so a reading right after the gap appears
+                    // finds no items, or not the gap yet. Asked again until
+                    // it does, the gap does not stay wherever macOS first
+                    // put it.
+                    if AXIsProcessTrusted(), self.menuBarGapAuditMisses < NotchMenuBarGapPlanner.auditRetries {
+                        self.menuBarGapAuditMisses += 1
+                        self.requestMenuBarGapAudit(after: NotchMenuBarGapPlanner.auditRetryDelay)
+                    }
+                    return
+                }
+                self.menuBarGapAuditMisses = 0
                 self.applyMenuBarGap(self.menuBarGapPlanner.audited(frames: frames,
                                                                     now: ProcessInfo.processInfo.systemUptime))
             }

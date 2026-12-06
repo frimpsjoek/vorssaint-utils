@@ -13,6 +13,7 @@ import AppKit
 /// it, and the island's menu measurements leave it out.
 final class NotchMenuBarGapItem {
     private var item: NSStatusItem?
+    private var placements = 0
 
     var windowNumber: Int {
         guard let number = item?.button?.window?.windowNumber, number > 0 else { return -1 }
@@ -21,14 +22,20 @@ final class NotchMenuBarGapItem {
 
     /// macOS reads a status item's position only as it appears, so the gap
     /// is created again to move. Removing and adding it in the same turn
-    /// lays the menu bar out once.
+    /// lays the menu bar out once. Created again under a name it already
+    /// had, the gap came back where it was whatever position was written
+    /// (macOS 27.2), so each place takes a new name, and what macOS keeps
+    /// for the earlier names, as after a quit with the gap up, is cleared.
     func place(_ gap: NotchMenuBarGap) {
         hide()
-        let name = NotchMenuBarGap.autosaveName
+        placements += 1
+        let name = "\(NotchMenuBarGap.autosaveName).\(placements)"
         let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix("NSStatusItem ") && key.contains(NotchMenuBarGap.autosaveName) {
+            defaults.removeObject(forKey: key)
+        }
         defaults.set(Double(gap.position), forKey: StatusItemPlacementSupport.preferredPositionKey(for: name))
-        // A gap remembered as removed from the bar would never appear.
-        defaults.removeObject(forKey: "NSStatusItem Visible \(name)")
         let item = NSStatusBar.system.statusItem(withLength: gap.length)
         item.autosaveName = name
         item.behavior = []
