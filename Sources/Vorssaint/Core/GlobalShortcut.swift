@@ -236,6 +236,9 @@ struct GlobalShortcut: Equatable, Hashable {
     // N for notes, on the same free control-option-command layer.
     static let scratchpadDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_N),
                                                   modifiers: [.control, .option, .command])
+    // F for focus, on the same free control-option-command layer (B is the QR reader's).
+    static let focusBlurDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_F),
+                                                 modifiers: [.control, .option, .command])
     // I for island, on the same free control-option-command layer.
     static let notchDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_I),
                                              modifiers: [.control, .option, .command])
@@ -357,8 +360,10 @@ struct GlobalShortcut: Equatable, Hashable {
     /// Paste as plain text ultimately posts the standard paste command. When
     /// that same command is its configured global shortcut, the registration
     /// must be released briefly or it catches the synthesized paste again.
+    /// The key is the one the synthesized paste presses on the current
+    /// keyboard, which is not always the QWERTY V key.
     var isStandardPasteCommand: Bool {
-        keyCode == Int64(kVK_ANSI_V) && modifiers == [.command]
+        keyCode == Int64(Self.pasteKeyCode) && modifiers == [.command]
     }
 
     /// `tolerating` lists modifiers that may be held beyond the shortcut's own
@@ -579,6 +584,26 @@ struct GlobalShortcut: Equatable, Hashable {
         return nil
     }
 
+    /// The key that types `letter` with Command on the current keyboard, the
+    /// one a synthesized Command shortcut has to press for an app to read
+    /// that letter. The QWERTY V key is ⌘K on Dvorak and ⌘C on Turkish F
+    /// (issue #4683). `ansiKeyCode`, the QWERTY position, stands in when no
+    /// key types the letter under Command or the layout is not known yet.
+    /// Answered from the layout cache, so any thread may ask.
+    static func commandKeyCode(
+        typing letter: String,
+        ansiKeyCode: Int64,
+        label: (Int64) -> String? = { GlobalShortcut.layoutKeyLabel(for: $0, usesCommand: true) }
+    ) -> Int64 {
+        if label(ansiKeyCode) == letter { return ansiKeyCode }
+        return (Int64(0)...127).first { label($0) == letter } ?? ansiKeyCode
+    }
+
+    /// The key a synthesized paste presses with Command.
+    static var pasteKeyCode: CGKeyCode {
+        CGKeyCode(commandKeyCode(typing: "V", ansiKeyCode: Int64(kVK_ANSI_V)))
+    }
+
     private struct LayoutLabelKey: Hashable {
         let keyCode: Int64
         let usesCommand: Bool
@@ -750,6 +775,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessIncrease
     case pointerNextDisplay
     case notch
+    case focusBlur
 
     var id: String { storageKey }
 
@@ -791,6 +817,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
         case .notch: return DefaultsKey.notchShortcut
+        case .focusBlur: return DefaultsKey.focusBlurShortcut
         }
     }
 
@@ -832,6 +859,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
         case .notch: return .notchDefault
+        case .focusBlur: return .focusBlurDefault
         }
     }
 
@@ -922,6 +950,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .pointerNextDisplay: return PointerDisplayStrings.localized(L10n.shared.language).title
         case .notch: return FeatureStrings.notch(L10n.shared.language).title
+        case .focusBlur: return FocusBlurStrings.localized(L10n.shared.language).title
         }
     }
 
@@ -988,6 +1017,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
         case .notch: return [DefaultsKey.notchEnabled, DefaultsKey.notchShortcutEnabled]
+        case .focusBlur: return [DefaultsKey.focusBlurShortcutEnabled]
         }
     }
 
@@ -1022,6 +1052,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch
+        case .focusBlur: return .focusBlur
         }
     }
 

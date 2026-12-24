@@ -248,6 +248,7 @@ enum CommandBarCatalog {
         case .sound: return hub.groupSound
         case .energyDisplay: return hub.groupEnergyDisplay
         case .tools: return hub.groupTools
+        case .deepWork: return FocusBlurStrings.localized(L10n.shared.language).groupName
         case .dynamicIsland: return FeatureStrings.notch(L10n.shared.language).title
         case .monitor: return hub.groupMonitor
         }
@@ -267,7 +268,9 @@ enum CommandBarCatalog {
                    name: String,
                    id: String) -> CommandBarEntry {
             let isOn = UserDefaults.standard.bool(forKey: key)
-            let needsAccessibility = feature.permissions.contains(.accessibility)
+            // Focus Blur only uses a grant that is already there.
+            let needsAccessibility = feature != .focusBlur
+                && feature.permissions.contains(.accessibility)
                 && !Permissions.shared.accessibility
             return CommandBarEntry(
                 id: id,
@@ -1840,7 +1843,6 @@ enum CommandBarCatalog {
         case .image: icon = entry.imageFile.map { .clipboardImage(name: $0) } ?? .symbol("photo")
         case .files: icon = entry.filePaths.first.map { .filePath($0) } ?? .symbol("folder")
         }
-        let id = entry.id
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
@@ -1851,9 +1853,12 @@ enum CommandBarCatalog {
             icon: icon,
             trouble: Permissions.shared.accessibility ? nil : .needsPermission,
             countsUsage: false,
+            // The pick validates its own presentation and captures the target
+            // and clipboard count before dismissing the bar.
+            keepsBarOpen: true,
             run: { _ in
-                guard let current = ClipboardHistoryService.shared.entries.first(where: { $0.id == id }) else { return }
-                paste(current)
+                guard ClipboardHistoryService.shared.containsCommandBarEntry(entry) else { return }
+                paste(entry)
             })
     }
 
